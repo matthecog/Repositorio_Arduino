@@ -2,24 +2,6 @@ esphome:
   name: luz-de-natal
   friendly_name: Luz de Natal
 
-  on_boot:
-    priority: -100
-    then:
-      - lambda: |-
-          auto now = id(horario_atual).now();
-          if (!now.is_valid()) return;
-
-          int hora = now.hour;
-          if (hora >= 18 || hora < 6) {
-            id(rele_1).turn_on();
-            id(rele_2).turn_on();
-            id(rele_3).turn_on();
-          } else {
-            id(rele_1).turn_off();
-            id(rele_2).turn_off();
-            id(rele_3).turn_off();
-          }
-
 esp8266:
   board: d1
 
@@ -27,16 +9,17 @@ logger:
 
 api:
   encryption:
-    key: "FAJEW1xSIVhRguJ+4LtpHmyUsL7e8mXgBa6OENb+0l8="
+    key: "chave-secreta-para-encriptacao-do-api"
 
 ota:
   - platform: esphome
-    password: "c67fe23f22dcf9037acb457bc14ad2ac"
+    password: "senha-secreta-para-ota"
 
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
   min_auth_mode: WPA2
+  reboot_timeout: 0s   # não reinicia a placa por falta de Wi-Fi
 
 # ------------------------------------
 # TIME (NTP)
@@ -47,6 +30,22 @@ time:
     timezone: America/Sao_Paulo
     servers:
       - a.st1.ntp.br
+
+    # Aplica o estado correto assim que a hora sincroniza (inclusive após reinício)
+    on_time_sync:
+      - lambda: |-
+          auto now = id(horario_atual).now();
+          if (!now.is_valid()) return;
+
+          if (now.hour >= 18 || now.hour < 6) {
+            id(rele_1).turn_on();
+            id(rele_2).turn_on();
+            id(rele_3).turn_on();
+          } else {
+            id(rele_1).turn_off();
+            id(rele_2).turn_off();
+            id(rele_3).turn_off();
+          }
 
     # LIGA às 18:00
     on_time:
@@ -101,27 +100,38 @@ switch:
 # SENSORES
 # ------------------------------------
 sensor:
+  # Uptime: ajuda a confirmar se a placa está reiniciando
+  - platform: uptime
+    name: "Uptime"
+
   # DHT22 - Temperatura e Umidade
   - platform: dht
     pin: GPIO5
     model: AM2302
     temperature:
       name: "Temperatura"
+      on_value:
+        - lambda: |-
+            auto now = id(horario_atual).now();
+            if (now.is_valid()) {
+              ESP_LOGI("horario", "Leitura dos sensores. Hora do dispositivo: %s",
+                       now.strftime("%d/%m %H:%M:%S").c_str());
+            } else {
+              ESP_LOGW("horario", "Leitura dos sensores. Hora NAO sincronizada");
+            }
     humidity:
       name: "Umidade"
-    update_interval: 30s
+    update_interval: 300s
 
   # LDR - Sensor de Luminosidade
   - platform: adc
     pin: A0
     name: "Luminosidade"
-    update_interval: 30s
+    update_interval: 300s
     unit_of_measurement: "%"
     accuracy_decimals: 1
     filters:
-      # Primeiro converte para tensão real (0–3.3V)
       - multiply: 3.3
-      # Agora converte para porcentagem
       - lambda: |-
           float min_v = 0.2;   // tensão no escuro (ajustar depois)
           float max_v = 3.0;   // tensão no claro (ajustar depois)
